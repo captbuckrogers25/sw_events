@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-sw_events/runner.py
-=================
+sw_events.runner
+================
 Find the times in a Curvature_Runner CSV when several conditions are all True
 at once, using the boolean-AND event combiner in ``sw_events.combine``.
 
@@ -29,11 +29,11 @@ and approved by the user.
 
 Related files
 -------------
-sw_events/latch.py            threshold latch detector (find_latches)
-sw_events/reversal.py         zero-crossing reversal detector (find_reversals)
-sw_events/combine.py          AND / NOT combiner (combine_events)
-docs/combine_design.md     design notes and decisions for the combiner
-tests/test_sw_events/runner.py, tests/test_sw_events/combine.py
+sw_events.latch           threshold latch detector (find_latches)
+sw_events.reversal        zero-crossing reversal detector (find_reversals)
+sw_events.combine         AND / NOT combiner (combine_events)
+docs/combine_design.md    design notes and decisions for the combiner
+tests/test_runner.py, tests/test_combine.py
 
 
 Sample call (command line)
@@ -205,7 +205,7 @@ Attribution
 -----------
 Written in November 2026 with the help of Claude, an AI assistant made by
 Anthropic, using the model Claude Opus 5.5 (model ID: claude-opus-5-5),
-working in Claude Code.  Claude also wrote sw_events/combine.py and the tests
+working in Claude Code.  Claude also wrote sw_events.combine and the tests
 listed above.  Design decisions were reviewed and approved by the user.
 """
 

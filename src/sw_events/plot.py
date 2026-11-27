@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-sw_events/plot.py
-=================
+sw_events.plot
+==============
 Plot an arbitrary time range from a Curvature_Runner CSV, with event
 intervals (e.g. sw-combine / run_combine output) shaded on every panel.
 

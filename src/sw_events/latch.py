@@ -561,7 +561,7 @@ if __name__ == "__main__":
 
     print(textwrap.dedent("""
     ┌──────────────────────────────────────────────────────────┐
-    │  sw_events/latch.py  —  self-test demo                         │
+    │  sw_events.latch  —  self-test demo                      │
     └──────────────────────────────────────────────────────────┘
     """))
 

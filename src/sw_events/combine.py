@@ -12,7 +12,7 @@ which ALL of the conditions are True at once:
     A AND B AND C AND NOT D ...
 
 Design plan: docs/combine_design.md
-Command-line / batch runner for Curvature_Runner CSVs: sw_events/runner.py
+Command-line / batch runner for Curvature_Runner CSVs: sw_events.runner (sw-combine)
 
 Attribution: written in November 2026 with the help of Claude, an AI
 assistant made by Anthropic, using the model Claude Opus 5.5 (model ID:

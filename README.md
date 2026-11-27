@@ -83,7 +83,9 @@ and `python -m sw_events plot ...` do the same.
 
 More detail: the module docstrings, `docs/workflow_mms_v8_example.md`
 (a worked MMS example from data run to per-event figures) and
-`docs/combine_design.md` (design notes for the combiner).
+`docs/combine_design.md` (design notes for the combiner), and `examples/reversal_anatomy.py`,
+which draws an annotated diagram of how `find_reversals` reads a signal
+(`docs/reversal_anatomy.pdf`).
 
 ## Tests
 

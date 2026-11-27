@@ -1,9 +1,12 @@
 # sw_events.combine — Event-list AND combiner (plan)
 
-Status: **approved and implemented 2026-11-12** in `sw_events/combine.py`; tests in
-`tests/test_sw_events/combine.py` (32 passing). Drafted 2026-11-11.
-Command-line runner for Curvature_Runner CSVs: `sw_events/runner.py`
-(tests in `tests/test_sw_events/runner.py`; docstring has a worked example).
+Status: **approved and implemented 2026-11-12** as `mms_combine.py`, now
+`src/sw_events/combine.py` (`sw_events.combine`); tests in `tests/test_combine.py`.
+Drafted 2026-11-11. Command-line runner: `sw_events.runner` (`sw-combine`; tests in
+`tests/test_runner.py`; its docstring has a worked example).
+
+This is the design plan as approved, kept for the reasoning behind each decision.
+Module names below are the current package names.
 
 ## Goal
 
@@ -78,8 +81,7 @@ multi-day lists. If any list is empty, the result is empty immediately.
 
 ### Where it lives
 
-New file `sw_events/combine.py`, importing from `sw_events.latch`. Existing modules are left unchanged.
-(`.sw_events/latch.py.swp` exists, so `sw_events/latch.py` may be open in vim.)
+New module `sw_events.combine`, importing from `sw_events.latch`. Existing modules are left unchanged.
 
 ## Decisions
 

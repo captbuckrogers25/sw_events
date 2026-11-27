@@ -634,7 +634,7 @@ if __name__ == "__main__":
     import textwrap
     print(textwrap.dedent("""
     ┌──────────────────────────────────────────────────────────┐
-    │  sw_events/reversal.py  —  self-test demo                      │
+    │  sw_events.reversal  —  self-test demo                   │
     └──────────────────────────────────────────────────────────┘
     """))
 

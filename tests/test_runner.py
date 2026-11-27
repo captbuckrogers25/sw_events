@@ -1,5 +1,5 @@
 """
-Tests for sw_events/runner.py: spec parsing, gap detection, and an end-to-end
+Tests for sw_events.runner: spec parsing, gap detection, and an end-to-end
 run (Python API and command line) on a small synthetic Curvature_Runner CSV.
 
 Run with:
