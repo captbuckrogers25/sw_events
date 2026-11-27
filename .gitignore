@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+*.swp
+.ipynb_checkpoints/
+# data and figures stay out of the repo
+*.h5
+*.cdf
+*.pdf
+*.png
