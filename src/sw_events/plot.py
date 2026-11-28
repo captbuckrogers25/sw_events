@@ -152,6 +152,25 @@ def normalize_intervals(events) -> List[Interval]:
     return out
 
 
+def zero_crossing_times(events) -> List[float]:
+    """
+    Reversal zero-crossing times (``t_zero``) found in an event collection:
+    ReversalEvents themselves, or the reversal members of CombinedEvents.
+    A dict of collections is searched in full.  Other forms give [].
+    """
+    if events is None or isinstance(events, (str, Path, pd.DataFrame)):
+        return []
+    if isinstance(events, dict):
+        return sorted({tz for v in events.values() for tz in zero_crossing_times(v)})
+    out = set()
+    for ev in events:
+        if hasattr(ev, "t_zero"):
+            out.add(float(ev.t_zero))
+        for mem in getattr(ev, "members", {}).values():
+            out.update(float(m.t_zero) for m in mem if hasattr(m, "t_zero"))
+    return sorted(out)
+
+
 def _event_groups(events) -> Dict[str, List[Interval]]:
     """{label: intervals}.  A non-dict input becomes one unlabeled group."""
     if isinstance(events, dict):
@@ -260,6 +279,7 @@ def plot_interval(data: Union[str, Path, pd.DataFrame],
                   alpha: float = 0.25,
                   beta_log: bool = True, kappa_log: bool = True, n_log: bool = True,
                   figsize=(10.5, 9.0),
+                  mark_zero: bool = True,
                   out: Optional[Union[str, Path]] = None,
                   show: bool = False):
     """
@@ -274,6 +294,10 @@ def plot_interval(data: Union[str, Path, pd.DataFrame],
             Unix s, ISO string, datetime, ...
     events  See the module docstring.  Events overlapping the window are
             clipped to it.
+    mark_zero
+            Draw a dashed line at each reversal zero crossing (``t_zero``)
+            carried by the events, i.e. ReversalEvents or CombinedEvents
+            with reversal members.  Default True.
     out     Save the figure here (format from the extension).  Returns
             (fig, axs); the figure is closed after saving unless show=True.
     """
@@ -341,6 +365,15 @@ def plot_interval(data: Union[str, Path, pd.DataFrame],
     ax.legend(loc="upper right", ncol=3, fontsize="small")
 
     handles = _shade(axs, _event_groups(events), t0, t1, alpha)
+    if mark_zero:
+        import matplotlib.lines as mlines
+        zeros = [tz for tz in zero_crossing_times(events) if t0 <= tz <= t1]
+        for dz in _to_datetime(zeros):
+            for ax in axs:
+                ax.axvline(dz, color="k", lw=0.9, ls="--", alpha=0.7, zorder=1)
+        if zeros:
+            handles.append(mlines.Line2D([], [], color="k", lw=0.9, ls="--", alpha=0.7,
+                                         label=f"reversal t_zero ({len(zeros)})"))
     if handles:
         # keep the B-component legend when adding a second one for the events
         axs[0].add_artist(axs[0].get_legend())

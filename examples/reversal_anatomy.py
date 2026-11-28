@@ -16,6 +16,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from sw_events import combine_events, find_latches, find_reversals
+from sw_events.runner import _keep_containing_zero
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "reversal_anatomy.pdf"
 
@@ -51,15 +52,14 @@ neg = find_latches(t, v, -H, "below", release_threshold=0.0)
 (ph_pos,) = [e for e in pos if rev.t_start <= e.t_start <= rev.t_stop]
 first, second = sorted((ph_neg, ph_pos), key=lambda e: e.t_start)
 
-# the zero crossing nearest the middle of the gap between the phases
-zc = np.flatnonzero(np.diff(np.sign(v)) != 0)
-gap_mid = 0.5 * (first.t_stop + second.t_start)
-i_zc = zc[np.argmin(np.abs(t[zc] - gap_mid))]
-t_zc = t[i_zc] + (0 - v[i_zc]) * (t[i_zc + 1] - t[i_zc]) / (v[i_zc + 1] - v[i_zc])
+# the earliest zero crossing, as stored by find_reversals
+t_zc = rev.t_zero
 
 # a latch (e.g. beta_i > 0.8) that turns on after the negative peak
 latch = [(115.0, 270.0)]
-(comb,) = combine_events({"vx_rev": [rev], "beta": latch})
+(comb,) = combine_events({"vx_rev": [rev], "beta": latch})           # anchor='span'
+(comb_zero,) = _keep_containing_zero(combine_events({"beta": latch}),  # anchor='zero'
+                                     {"vx_rev": [rev], "beta": latch}, ["vx_rev"])
 
 # ---------------------------------------------------------------------------
 # Figure
@@ -92,7 +92,7 @@ ax.annotate("arm: first sample\nbeyond −h", (t[ph_neg.i_start], v[ph_neg.i_sta
             xytext=(42, -95), fontsize=8.5, color=C_NEG,
             arrowprops=dict(arrowstyle="->", color=C_NEG))
 ax.annotate("release: last sample\nbefore v returns to 0", (t[ph_neg.i_stop], v[ph_neg.i_stop]),
-            xytext=(128, -105), fontsize=8.5, color=C_NEG,
+            xytext=(138, -122), fontsize=8.5, color=C_NEG,
             arrowprops=dict(arrowstyle="->", color=C_NEG))
 ax.annotate("arm: first sample\nabove +h", (t[ph_pos.i_start], v[ph_pos.i_start]),
             xytext=(122, 95), fontsize=8.5, color=C_POS,
@@ -123,7 +123,7 @@ ax.text(xs - 4, -112,
 ax.annotate("never passes +h:\nnot a phase, ignored", (35, v[35]), xytext=(8, 75), fontsize=8.5,
             color="0.35", arrowprops=dict(arrowstyle="->", color="0.45"))
 ax.plot(t_zc, 0, "D", ms=6, color="k", zorder=6)
-ax.annotate("zero crossing\n(not stored)", (t_zc, 0), xytext=(108, 45),
+ax.annotate("t_zero: earliest zero\ncrossing (interpolated)", (t_zc, 0), xytext=(92, 48),
             fontsize=8.5, ha="center", arrowprops=dict(arrowstyle="->", color="k"))
 ax.text(0.5 * (first.t_stop + second.t_start) + 4, -62,
         f"crossing gap\n{second.t_start - first.t_stop:.0f} s ≤ max_crossing_gap ({MAX_GAP:g} s)",
@@ -149,7 +149,8 @@ rows = [
     ("positive phase", [(ph_pos.t_start, ph_pos.t_stop)], C_POS),
     ("vx_rev (reversal)", [(rev.t_start, rev.t_stop)], "k"),
     ("beta (a latch)", latch, "#8e44ad"),
-    ("combined: AND", [(comb.t_start, comb.t_stop)], "#e67e22"),
+    ("AND, anchor='span'", [(comb.t_start, comb.t_stop)], "#e67e22"),
+    ("AND, anchor='zero'", [(comb_zero.t_start, comb_zero.t_stop)], "#16a085"),
 ]
 for k, (lab, ivs, c) in enumerate(rows):
     y = len(rows) - 1 - k
@@ -161,11 +162,12 @@ bx.set_ylim(-0.7, len(rows) - 0.3)
 for tp, c in ((rev.t_peak_negative, C_NEG), (rev.t_peak_positive, C_POS)):
     bx.axvline(tp, color=c, lw=1, ls=":")
     ax.axvline(tp, color=c, lw=0.6, ls=":", zorder=1)
-inside = comb.t_start <= min(rev.t_peak_negative, rev.t_peak_positive) and \
-    comb.t_stop >= max(rev.t_peak_negative, rev.t_peak_positive)
-bx.text(3, 0.5,
-        f"combined = overlap of all lists: {comb.t_start:.0f}–{comb.t_stop:.0f} s\n"
-        f"both peaks inside? {'yes' if inside else 'no — the latch starts after\nthe negative peak'}",
+bx.axvline(t_zc, color="k", lw=1, ls="--")
+bx.text(3, 1.0,
+        f"anchor='span': overlap of all lists,\n{comb.t_start:.0f}–{comb.t_stop:.0f} s",
+        va="center", fontsize=8.5)
+bx.text(3, 0.0,
+        f"anchor='zero': latch overlap that\ncontains t_zero, {comb_zero.t_start:.0f}–{comb_zero.t_stop:.0f} s",
         va="center", fontsize=8.5)
 bx.set_xlim(0, 300)
 bx.set_xlabel("time (s)")
@@ -175,7 +177,7 @@ for s_ in ("top", "right", "left"):
 fig.text(0.5, 0.005,
          "Phases are latches: arm beyond ±h, release when v returns to 0. Adjacent opposite phases pair if the gap ≤ "
          "max_crossing_gap and the swing ≥ min_swing.\nWhen combined, the reversal is just its [t_start, t_stop] "
-         "interval; the AND keeps only the time every list is true.",
+         "interval (anchor='span'), or with anchor='zero' a check that t_zero lies inside the other conditions' overlap.",
          ha="center", va="bottom", fontsize=8.5, color="0.25")
 fig.subplots_adjust(left=0.13, right=0.97, top=0.95, bottom=0.11)
 fig.savefig(OUT)

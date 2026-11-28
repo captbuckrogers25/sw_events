@@ -13,7 +13,7 @@ held in a pandas DataFrame, a CSV or an HDF5 table indexed by Unix seconds.
 | Module | What it does |
 |---|---|
 | `sw_events.latch` | `find_latches`: a latch that arms when a value crosses a threshold (`above`, `below`, `between`, `outside`) and releases at a separate level (hysteresis), with minimum-duration and gap-merging filters |
-| `sw_events.reversal` | `find_reversals`: zero crossings of a signed signal (e.g. v_perp_x) with a minimum peak-to-peak swing; `find_coincident_reversals` for two channels |
+| `sw_events.reversal` | `find_reversals`: zero crossings of a signed signal (e.g. v_perp_x) with a minimum peak-to-peak swing, recording the earliest crossing time `t_zero`; `find_coincident_reversals` for two channels |
 | `sw_events.combine` | `combine_events`: AND of several event lists, with NOT, padding and minimum-duration options |
 | `sw_events.runner` | `run_combine`, `LatchSpec`, `ReversalSpec`: build conditions on named columns of a file or DataFrame, exclude NaN data gaps, and combine them. Command line: `sw-combine` |
 | `sw_events.plot` | `plot_interval`, `plot_each_event`: a 5-panel MMS figure (B, beta_i, kappa, n_i, v_perp) with events shaded; `plot_each_event(..., pdf=)` writes one page per event. Command line: `sw-plot` |
@@ -78,6 +78,13 @@ and `python -m sw_events plot ...` do the same.
   every stretch where any condition's column is NaN from the combined result.
 - **Peaks ignore NaN** (`np.nanargmax`), so a reported `peak` is the most
   extreme valid value.
+- **Reversal timing.** A `ReversalEvent` spans first-phase arm to
+  second-phase release and also records `t_zero`, the earliest zero crossing
+  (interpolated). By default a reversal is ANDed as its whole span;
+  `ReversalSpec(..., anchor='zero')` (CLI `:anchor=zero`) instead keeps only
+  combined events from the other conditions that contain a `t_zero`.
+  `plot_interval` draws a dashed line at each `t_zero` it finds in the events
+  (`mark_zero=False` turns that off).
 - **Time** is Unix seconds (float64). ISO strings, datetimes and pandas
   timestamps are accepted wherever a time is given; naive times are UTC.
 

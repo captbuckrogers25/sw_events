@@ -129,6 +129,31 @@ New module `sw_events.combine`, importing from `sw_events.latch`. Existing modul
    labels have `()` as their members. When `domain` is given, all results are clipped
    to it.
 
+5. **Should a reversal take part as an interval or as an instant?** — **DECIDED 2026-11-28**
+   A reversal's [t_start, t_stop] runs from the first phase arming to the second
+   phase releasing, so it can be much longer than the flow change itself, and the
+   AND can then keep a latch overlap that misses the actual crossing.
+   `find_reversals` now records `t_zero`, the **earliest** zero crossing: where the
+   signal first reaches 0 after the first phase releases (either direction),
+   linearly interpolated between the first phase's last finite sample and the
+   release sample `i_zero`. Later wobbles back across zero are not recorded.
+
+   In `run_combine`, `ReversalSpec(anchor=...)` chooses how a reversal is used:
+   - `'span'` (default, unchanged): AND the reversal's [t_start, t_stop].
+   - `'zero'`: combine the other conditions (and NOT gap) without the reversal,
+     then keep a combined event only if its closed interval contains the `t_zero`
+     of at least one reversal. The event's times come from the other conditions
+     alone; the matching reversals are listed in `members[label]`, so the
+     `<label>_n` / `<label>_swing` columns still work.
+
+   This is done in `runner.py`, not in `combine_events`, because it is a filter
+   on combined intervals rather than another interval list. Consequences:
+   padding and `span='union'` do not apply to a zero-anchored reversal; a
+   `t_zero` inside a NaN gap never matches (the gap is cut out first); and at
+   least one other positive condition is required.
+   On the command line: `--reversal vx_rev=v_perp_x:min_swing=100:anchor=zero`.
+   `docs/reversal_anatomy.pdf` shows both anchors on one synthetic reversal.
+
 ## Caveat (input lists, not the combiner)
 
 `find_latches` does not know about data gaps in `t`. If a signal stays latched across a

@@ -132,7 +132,11 @@ column prefixes (``<label>_n``, ``<label>_peak``, ``<label>_swing``).
       max_crossing_gap    max seconds between the two phases (default 60)
       min_phase_duration  drop phases shorter than this, seconds (default 0)
       min_phase_samples   drop phases with fewer samples (default 1)
+      anchor              span (default): AND the reversal's [t_start, t_stop];
+                          zero: keep only combined events that contain the
+                          reversal's earliest zero crossing (t_zero)
     Example:  --reversal vx_rev=v_perp_x:min_swing=100:hysteresis=5
+              --reversal vx_rev=v_perp_x:min_swing=100:anchor=zero
 
 --latch LABEL=COLUMN:MODE:THRESHOLD[:key=value ...]
     MODE is above | below | between | outside (see sw_events.latch).
@@ -230,6 +234,7 @@ from .latch import find_latches, print_events, unix_to_iso
 from .reversal import find_reversals, print_reversals
 
 GAP_LABEL = "gap"
+ANCHORS = ("span", "zero")
 _TRANSFORMS = ("square", "abs", None)
 
 
@@ -250,6 +255,15 @@ class ReversalSpec:
         CSV column holding the signed signal (e.g. 'v_perp_x').
     min_swing, hysteresis, max_crossing_gap, min_phase_duration, min_phase_samples
         Passed straight to ``sw_events.reversal.find_reversals``.
+    anchor : {'span', 'zero'}
+        How the reversal takes part in the AND.
+        'span' (default): the reversal is its [t_start, t_stop] interval
+        and is intersected like any other list.
+        'zero': the reversal is a check, not an interval.  The other
+        conditions are combined without it, and a combined event is kept
+        only if it contains the ``t_zero`` (earliest zero crossing) of at
+        least one reversal.  The event's times come from the other
+        conditions alone; matching reversals are listed in its members.
     """
     label: str
     column: str
@@ -258,9 +272,20 @@ class ReversalSpec:
     max_crossing_gap: float = 60.0
     min_phase_duration: float = 0.0
     min_phase_samples: int = 1
+    anchor: str = "span"
+
+    def __post_init__(self):
+        if self.anchor not in ANCHORS:
+            raise ValueError(
+                f"Reversal '{self.label}': anchor must be 'span' or 'zero'; "
+                f"got {self.anchor!r}."
+            )
 
     def describe(self) -> str:
-        return f"swing >= {self.min_swing:g}"
+        text = f"swing >= {self.min_swing:g}"
+        if self.anchor == "zero":
+            text += ", t_zero inside"
+        return text
 
 
 @dataclass
@@ -395,7 +420,7 @@ def _parse_column(expr: str) -> Tuple[str, Optional[str]]:
 
 _REVERSAL_KEYS = {
     "min_swing": float, "hysteresis": float, "max_crossing_gap": float,
-    "min_phase_duration": float, "min_phase_samples": int,
+    "min_phase_duration": float, "min_phase_samples": int, "anchor": str,
 }
 _LATCH_KEYS = {
     "upper": float, "release": float, "min_duration": float,
@@ -663,7 +688,10 @@ def run_combine(
         that CSV already loaded, e.g. pd.read_csv(path, index_col=0).  A
         DataFrame avoids re-reading the file on every call.
     reversals : sequence of ReversalSpec
-        Reversal conditions.
+        Reversal conditions.  A reversal with ``anchor='zero'`` is not
+        intersected; instead each combined event must contain one of its
+        zero-crossing times (see ReversalSpec).  Padding and ``span``
+        do not apply to it.
     latches : sequence of LatchSpec
         Threshold conditions.
     latch_min_duration, latch_max_gap : float
@@ -737,8 +765,18 @@ def run_combine(
         for lt in latches:
             print_events(event_lists[lt.label], f"{lt.label}: {lt.expression} {lt.describe()}")
 
+    # reversals with anchor='zero' are a containment check, applied after
+    # the other conditions are combined (see ReversalSpec)
+    zero_labels = [r.label for r in reversals if r.anchor == "zero"]
+    to_combine = {lb: ev for lb, ev in event_lists.items() if lb not in zero_labels}
+    if zero_labels and not (set(to_combine) - negated):
+        raise ValueError(
+            "A reversal with anchor='zero' needs at least one other condition "
+            "(a latch, or a reversal with anchor='span') to define the intervals."
+        )
+
     combined = combine_events(
-        event_lists,
+        to_combine,
         negate=negated,
         domain=t,
         pad_before=pad_before,
@@ -747,7 +785,35 @@ def run_combine(
         span=span,
         min_duration=min_duration,
     )
+    if zero_labels:
+        combined = _keep_containing_zero(combined, event_lists, zero_labels)
     return CombineResult(combined, event_lists, t, list(event_lists), negated)
+
+
+def _keep_containing_zero(combined, event_lists, zero_labels):
+    """
+    Keep combined events whose closed interval contains a t_zero from every
+    zero-anchored reversal list; add the matching reversals to members.
+    """
+    zeros = {}
+    for lb in zero_labels:
+        revs = sorted(event_lists[lb], key=lambda r: r.t_zero)
+        zeros[lb] = (revs, np.array([r.t_zero for r in revs], dtype=float))
+    order = list(event_lists)
+    kept = []
+    for ev in combined:
+        found = {}
+        for lb in zero_labels:
+            revs, tz = zeros[lb]
+            i0 = int(np.searchsorted(tz, ev.t_start, side="left"))
+            i1 = int(np.searchsorted(tz, ev.t_stop, side="right"))
+            if i1 <= i0:
+                break
+            found[lb] = tuple(revs[i0:i1])
+        else:
+            members = {lb: found[lb] if lb in found else ev.members[lb] for lb in order}
+            kept.append(CombinedEvent(ev.t_start, ev.t_stop, ev.duration, members))
+    return kept
 
 
 # ---------------------------------------------------------------------------
@@ -777,7 +843,7 @@ def _build_parser() -> argparse.ArgumentParser:
     g = p.add_argument_group("conditions (repeat each option once per condition)")
     g.add_argument("--reversal", action="append", default=[], metavar="LABEL=COLUMN[:key=val...]",
                    help="zero-crossing reversal; keys: min_swing, hysteresis, "
-                        "max_crossing_gap, min_phase_duration, min_phase_samples")
+                        "max_crossing_gap, min_phase_duration, min_phase_samples, anchor (span|zero)")
     g.add_argument("--latch", action="append", default=[], metavar="LABEL=COLUMN:MODE:THRESH[:key=val...]",
                    help="threshold latch; MODE above|below|between|outside; COLUMN may be "
                         "col^2 or abs(col); keys: upper, release, min_duration, max_gap, min_samples, nan")

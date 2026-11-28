@@ -344,3 +344,71 @@ def test_run_combine_hold_peaks_finite(runner_csv):
     assert ev.peak == pytest.approx(0.04)
     for c in res.combined:
         assert np.isfinite(c.members["bx2"][0].peak)
+
+
+# --- anchor='zero': the reversal's t_zero must lie inside the combined event
+
+def test_reversal_anchor_zero_keeps_latch_times(runner_csv):
+    # beta_i alone is 120-180 s; the reversal's t_zero (~129.1 s) is inside,
+    # so the event keeps the latch's times rather than the reversal span
+    res = cr.run_combine(
+        runner_csv,
+        reversals=[cr.ReversalSpec("vx_rev", "v_perp_x", min_swing=100.0, anchor="zero")],
+        latches=[cr.LatchSpec("beta_i", "beta_i", "above", 0.8)],
+    )
+    (rv,) = res.event_lists["vx_rev"]
+    assert rv.t_zero - T0 == pytest.approx(129 + 20 / 170)
+    assert _spans(res.combined) == [(120, 180)]
+    ev = res.combined[0]
+    assert list(ev.members) == ["vx_rev", "beta_i", "gap"]
+    assert ev.members["vx_rev"] == (rv,)
+    assert res.labels == ["vx_rev", "beta_i", "gap"]
+
+
+def test_reversal_anchor_zero_outside_drops_event(runner_csv):
+    # with the bx2 latch the overlap starts at 140 s, after t_zero: dropped,
+    # whereas anchor='span' keeps (140, 159) and (165, 180)
+    res = cr.run_combine(
+        runner_csv,
+        reversals=[cr.ReversalSpec("vx_rev", "v_perp_x", min_swing=100.0, anchor="zero")],
+        latches=_GAP_LATCHES,
+    )
+    assert res.combined == []
+
+
+def test_reversal_anchor_zero_on_boundary_is_inside(runner_csv):
+    # closed intervals: a latch starting exactly at t_zero still matches
+    res = cr.run_combine(runner_csv, reversals=[cr.ReversalSpec("vx_rev", "v_perp_x")],
+                         latches=[cr.LatchSpec("beta_i", "beta_i", "above", 0.8)])
+    rv = res.event_lists["vx_rev"][0]
+    kept = cr._keep_containing_zero(
+        [cr.CombinedEvent(rv.t_zero, rv.t_zero + 5, 5.0, {"beta_i": ()}),
+         cr.CombinedEvent(rv.t_zero - 5, rv.t_zero, 5.0, {"beta_i": ()}),
+         cr.CombinedEvent(rv.t_zero + 1e-6, rv.t_zero + 5, 5.0, {"beta_i": ()})],
+        {"vx_rev": [rv], "beta_i": []}, ["vx_rev"])
+    assert len(kept) == 2
+
+
+def test_reversal_anchor_zero_needs_another_condition(runner_csv):
+    with pytest.raises(ValueError, match="anchor='zero' needs"):
+        cr.run_combine(runner_csv,
+                       reversals=[cr.ReversalSpec("vx_rev", "v_perp_x", anchor="zero")])
+
+
+def test_reversal_anchor_validation_and_parse():
+    with pytest.raises(ValueError, match="anchor"):
+        cr.ReversalSpec("r", "v_perp_x", anchor="middle")
+    spec = cr.parse_reversal_spec("vx=v_perp_x:min_swing=80:anchor=zero")
+    assert spec.anchor == "zero" and spec.min_swing == 80.0
+    assert "t_zero" in spec.describe()
+    assert cr.parse_reversal_spec("vx=v_perp_x").anchor == "span"
+
+
+def test_cli_reversal_anchor_zero(runner_csv, tmp_path, capsys):
+    out = tmp_path / "ev.csv"
+    rc = cr.main([str(runner_csv), "--reversal", "vx_rev=v_perp_x:anchor=zero",
+                  "--latch", "beta_i=beta_i:above:0.8", "--out", str(out)])
+    assert rc == 0
+    df = pd.read_csv(out)
+    assert len(df) == 1 and df["vx_rev_n"].iloc[0] == 1
+    assert df["vx_rev_swing"].iloc[0] == pytest.approx(170.0)

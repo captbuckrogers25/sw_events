@@ -67,8 +67,45 @@ ReversalEvent = namedtuple(
         "peak_negative",    # min v_perp_x during the negative phase (km/s)
         "t_peak_negative",  # Unix timestamp of that peak
         "swing",            # peak_positive - peak_negative (always >= 0, km/s)
+        "t_zero",           # Unix timestamp of the first zero crossing (see below)
+        "i_zero",           # array index of the first sample at or past zero
     ],
 )
+ReversalEvent.__doc__ = """\
+One zero-crossing reversal found by find_reversals.
+
+t_zero is the earliest zero crossing: where the signal first reaches 0
+after the first phase releases.  It is linearly interpolated between the
+first phase's last finite sample and the release sample i_zero (the
+first sample at or past zero), so it can fall between samples.  The
+signal may wobble back across zero before the second phase arms; those
+later crossings are not recorded.
+"""
+
+
+def _first_zero_crossing(t, v, i_start, i_stop):
+    """
+    Earliest zero crossing after a phase spanning samples [i_start, i_stop].
+
+    The phase releases at sample i_stop + 1 (its value is at or past 0).
+    Interpolate linearly between the last finite sample of the phase and
+    that release sample.  Returns (t_zero, i_zero).
+    """
+    n = len(v)
+    i_rel = i_stop + 1
+    if i_rel >= n:                       # phase runs to the end of the data
+        return float(t[i_stop]), int(i_stop)
+    # a phase held through NaN (nan_policy='hold') can end in NaN samples
+    seg = v[i_start:i_stop + 1]
+    finite = np.flatnonzero(np.isfinite(seg))
+    if finite.size == 0 or not np.isfinite(v[i_rel]):
+        return float(t[i_rel]), int(i_rel)
+    i_a = i_start + int(finite[-1])
+    va, vb = float(v[i_a]), float(v[i_rel])
+    ta, tb = float(t[i_a]), float(t[i_rel])
+    if vb == 0.0 or va == vb:
+        return tb, int(i_rel)
+    return ta + (0.0 - va) * (tb - ta) / (vb - va), int(i_rel)
 
 
 # ---------------------------------------------------------------------------
@@ -115,7 +152,10 @@ def find_reversals(
     Returns
     -------
     list of ReversalEvent
-        Sorted by t_start.
+        Sorted by t_start.  Each has ``t_zero``, the earliest zero crossing
+        (where the signal first reaches 0 after the first phase releases,
+        interpolated between samples), and ``i_zero``, the first sample at
+        or past zero.
     """
     t = np.asarray(t, dtype=float)
     v_perp_x = np.asarray(v_perp_x, dtype=float)
@@ -196,6 +236,7 @@ def find_reversals(
         direction = "pos_to_neg" if pol_a == +1 else "neg_to_pos"
 
         if swing >= min_swing:
+            t_zero, i_zero = _first_zero_crossing(t, v_perp_x, ev_a.i_start, ev_a.i_stop)
             reversals.append(ReversalEvent(
                 t_start=ev_a.t_start,
                 t_stop=ev_b.t_stop,
@@ -208,6 +249,8 @@ def find_reversals(
                 peak_negative=float(peak_neg),
                 t_peak_negative=float(ev_neg.t_peak),
                 swing=float(swing),
+                t_zero=float(t_zero),
+                i_zero=int(i_zero),
             ))
 
         # Consume both events regardless of swing (non-overlapping pairing)
@@ -226,19 +269,19 @@ def print_reversals(
 ) -> None:
     """Pretty-print a summary table of detected reversals."""
     n = len(reversals)
-    print(f"\n{'='*90}")
+    print(f"\n{'='*118}")
     print(f"  {label}  —  {n} reversal(s) detected")
-    print(f"{'='*90}")
+    print(f"{'='*118}")
     if n == 0:
         print("  (none)")
     else:
         hdr = (
             f"  {'#':>4}  {'Direction':>11}  {'Start (UTC)':26}  {'Stop (UTC)':26}  "
-            f"{'Swing(km/s)':>11}  {'Peak+(km/s)':>11}  {'Peak-(km/s)':>11}"
+            f"{'Zero (UTC)':26}  {'Swing(km/s)':>11}  {'Peak+(km/s)':>11}  {'Peak-(km/s)':>11}"
         )
         print(hdr)
         sep = (
-            f"  {'-'*4}  {'-'*11}  {'-'*26}  {'-'*26}  "
+            f"  {'-'*4}  {'-'*11}  {'-'*26}  {'-'*26}  {'-'*26}  "
             f"{'-'*11}  {'-'*11}  {'-'*11}"
         )
         print(sep)
@@ -246,9 +289,9 @@ def print_reversals(
             print(
                 f"  {k:>4}  {rv.direction:>11}  "
                 f"{unix_to_iso(rv.t_start):26}  {unix_to_iso(rv.t_stop):26}  "
-                f"{rv.swing:>11.2f}  {rv.peak_positive:>11.2f}  {rv.peak_negative:>11.2f}"
+                f"{unix_to_iso(rv.t_zero):26}  {rv.swing:>11.2f}  {rv.peak_positive:>11.2f}  {rv.peak_negative:>11.2f}"
             )
-    print(f"{'='*90}\n")
+    print(f"{'='*118}\n")
 
 
 # ---------------------------------------------------------------------------
@@ -285,6 +328,9 @@ def reversals_to_dataframe(reversals: List[ReversalEvent]):
             "t_peak_negative_unix": rv.t_peak_negative,
             "t_peak_negative_iso":  unix_to_iso(rv.t_peak_negative),
             "swing_kms":         rv.swing,
+            "t_zero_unix":       rv.t_zero,
+            "t_zero_iso":        unix_to_iso(rv.t_zero),
+            "i_zero":            rv.i_zero,
         })
     return pd.DataFrame(rows)
 
@@ -562,6 +608,7 @@ def coincident_reversals_to_dataframe(events: List[CoincidentReversalEvent]):
             "ch1_peak_negative":     r1.peak_negative,
             "ch1_t_peak_pos_unix":   r1.t_peak_positive,
             "ch1_t_peak_neg_unix":   r1.t_peak_negative,
+            "ch1_t_zero_unix":       r1.t_zero,
             # channel 2
             "ch2_t_start_unix":      r2.t_start,
             "ch2_t_stop_unix":       r2.t_stop,
@@ -573,6 +620,7 @@ def coincident_reversals_to_dataframe(events: List[CoincidentReversalEvent]):
             "ch2_peak_negative":     r2.peak_negative,
             "ch2_t_peak_pos_unix":   r2.t_peak_positive,
             "ch2_t_peak_neg_unix":   r2.t_peak_negative,
+            "ch2_t_zero_unix":       r2.t_zero,
         }
 
     rows = []

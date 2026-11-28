@@ -28,6 +28,10 @@ the user-facing overview.
 - NaN means missing data: a NaN releases a latch by default
   (`latch_nan_policy='release'`; `find_latches` itself defaults to `'hold'`),
   `run_combine` NOTs out NaN gaps, and peaks use `np.nanargmax`.
+- Reversals carry `t_zero` (earliest zero crossing). `ReversalSpec.anchor`
+  is `'span'` (default: AND the [t_start, t_stop] interval) or `'zero'`
+  (filter: keep combined events of the other conditions that contain a
+  `t_zero`; implemented in `runner._keep_containing_zero`).
 - Data input: a path (.csv or Curvature_Runner_v8 .h5, HDF key `curvature`)
   or a DataFrame with a Unix-second index, a `Time` column, or a
   DatetimeIndex.
