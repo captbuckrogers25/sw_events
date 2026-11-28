@@ -134,10 +134,55 @@ events.to_csv('events_2017-07-17.csv', index=False)
   `min_duration` / `max_gap`, and `transform='square'` or `'abs'` (e.g. a
   condition on b_x²).
 - Reversal conditions (e.g. a v_perp_x sign change with at least a 100 km/s
-  swing) go in `reversals=[ReversalSpec('vx_rev', 'v_perp_x', min_swing=100)]`
-  and are ANDed in the same way.
+  swing) go in `reversals=[ReversalSpec('vx_rev', 'v_perp_x', min_swing=100)]`.
+  How they are combined is set by `anchor` (next subsection).
 - `events` has `t_start_unix`, `t_stop_unix`, `t_start_iso`, `t_stop_iso`,
   `duration_s`, and per-condition member counts and peaks.
+
+### Adding a v_perp_x reversal
+
+A reversal's interval runs from when its first phase arms to when its second
+phase releases, which can be minutes longer than the flow change itself. Each
+reversal also records `t_zero`, its earliest zero crossing: where v_perp_x
+first reaches 0 after the first phase ends, in either direction
+(`docs/reversal_anatomy.pdf` shows all of these on one synthetic reversal).
+`anchor` chooses which one the AND uses:
+
+```python
+from sw_events.runner import ReversalSpec
+
+res_zero = run_combine(
+    df,
+    reversals=[ReversalSpec('vx_rev', 'v_perp_x', min_swing=100.0,
+                            hysteresis=30.0, anchor='zero')],
+    latches=[
+        LatchSpec('dense', 'n_i',    'above', 0.1),
+        LatchSpec('weakB', 'B_xy',   'below', 14.0),
+        LatchSpec('beta',  'beta_i', 'above', 0.8),
+    ],
+    latch_min_duration=1.0, latch_max_gap=1.0, min_duration=10.0,
+)
+```
+
+- **`anchor='span'`** (the default): the reversal's [t_start, t_stop] is
+  ANDed like a latch, so an event is the time when the latches **and** the
+  reversal interval all hold.
+- **`anchor='zero'`**: the latches (and NOT gap) are combined without the
+  reversal, and an event is kept only if it contains a reversal's `t_zero`.
+  The event's start and stop come from the latches alone, so it is the same
+  interval you would get without the reversal condition, just filtered.
+  The matching reversals are in `ev.members['vx_rev']`, and the CSV still gets
+  `vx_rev_n` and `vx_rev_swing`.
+- `min_duration=10.0` applies to the latch overlap before the `t_zero` check.
+  Padding (`pad_before` / `pad_after`) and `span='union'` do not apply to a
+  zero-anchored reversal, and a `t_zero` inside a NaN gap never matches.
+- The plots (sections 5 and 6) draw a dashed line at each `t_zero` carried by
+  the events; `mark_zero=False` turns it off.
+- Command line: `--reversal vx_rev=v_perp_x:min_swing=100:hysteresis=30:anchor=zero`.
+
+`hysteresis=30` makes each phase pass ±30 km/s before it counts, which also
+sets a minimum peak on each side of zero; adjust it (and `min_swing`) for your
+study. These values are placeholders.
 
 **2017-07-17 result:** 90 events, covering 12.6 h (66% of the time FPI has
 data). The median event is 105 s long; 34 events are under 60 s, 3 are over

@@ -7,6 +7,8 @@ Curvature_Runner_v6.  Builds on sw_events.latch.find_latches.
 A **reversal** is a zero-crossing event in which the signal transitions from
 a positive phase to a negative phase (or vice versa) and the total
 peak-to-peak swing exceeds a minimum threshold.
+Each reversal spans first-phase arm to second-phase release and also
+records ``t_zero``, the earliest zero crossing after the first phase.
 
 Typical use
 -----------
@@ -21,6 +23,7 @@ Typical use
     # Single-channel reversal search
     reversals = find_reversals(t, arrays['v_perp_x'], min_swing=100.0)
     print_reversals(reversals)
+    reversals[0].t_zero      # earliest zero crossing (Unix s, interpolated)
 
     # Coincident reversals in v_perp_x and b_z
     pairs = find_coincident_reversals(
